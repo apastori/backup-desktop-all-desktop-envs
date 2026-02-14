@@ -10,9 +10,6 @@ desktop.ini
 *.swo
 *~
 
-# Backup output (scripts run; remove to commit backups)
-backups/
-
 # Logs & temp
 *.log
 *.tmp
