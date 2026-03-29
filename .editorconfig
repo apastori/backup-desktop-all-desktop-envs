@@ -1,0 +1,52 @@
+# EditorConfig — https://editorconfig.org
+# Ideal configuration for projects containing shell scripts (.sh),
+# PowerShell (.ps1), Windows batch files (.bat/.cmd), and general source files.
+root = true
+ 
+# ─────────────────────────────────────────────
+# GLOBAL DEFAULTS — applies to all files
+# ─────────────────────────────────────────────
+[*]
+charset                  = utf-8
+end_of_line              = lf
+indent_style             = space
+indent_size              = 4
+tab_width                = 4
+insert_final_newline     = true
+trim_trailing_whitespace = true
+max_line_length          = 120
+ 
+# ─────────────────────────────────────────────
+# SHELL SCRIPTS — Unix/Linux/macOS
+# Must use LF; shebangs and POSIX tools break on CRLF
+# ─────────────────────────────────────────────
+[*.{sh,bash,zsh,ksh,fish}]
+end_of_line              = lf
+indent_style             = space
+indent_size              = 4
+max_line_length          = 100
+ 
+# ─────────────────────────────────────────────
+# POWERSHELL — cross-platform but Windows-native
+# UTF-8 BOM is required by Windows PowerShell 5.1;
+# PowerShell 7+ (Core) works with UTF-8 no-BOM.
+# CRLF is the safe default for broadest compatibility.
+# ─────────────────────────────────────────────
+[*.{ps1,psm1,psd1,ps1xml}]
+charset                  = utf-8-bom
+end_of_line              = crlf
+indent_style             = space
+indent_size              = 4
+max_line_length          = 120
+ 
+# ─────────────────────────────────────────────
+# WINDOWS BATCH / CMD SCRIPTS
+# cmd.exe requires CRLF; UTF-8 with BOM works best
+# for non-ASCII characters inside batch files.
+# ─────────────────────────────────────────────
+[*.{bat,cmd}]
+charset                  = utf-8-bom
+end_of_line              = crlf
+indent_style             = space
+indent_size              = 4
+max_line_length          = 120
