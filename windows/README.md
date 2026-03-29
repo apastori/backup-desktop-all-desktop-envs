@@ -20,4 +20,4 @@ Output: `Desktop\backups\desktop-YYYYMMDD-HHMMSS\` containing `SubdirName.7z`, `
 windows\backup-desktop.cmd
 ```
 
-Or double-click in Explorer. **7-Zip** (`C:\Program Files\7-Zip\`) recommended for compression and split volumes.
+Or double-click in Explorer. Uses native tool (Compress-Archive / tar) first; **7-Zip** if native is unavailable.

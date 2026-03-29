@@ -22,8 +22,31 @@ $sizeMB = [math]::Round($sizeBytes / 1MB, 2)
 Write-Host "Desktop size: $sizeMB MB" -ForegroundColor Cyan
 
 New-Item -ItemType Directory -Force -Path $BackupsRoot | Out-Null
+$DestDir = Join-Path $BackupsRoot "desktop-$Timestamp"
+New-Item -ItemType Directory -Force -Path $DestDir | Out-Null
 
-# Find 7-Zip
+$archivePath = Join-Path $DestDir "desktop.7z"
+$zipPath = Join-Path $DestDir "desktop.zip"
+
+# Native tool first (Compress-Archive), then 7-Zip
+Write-Host "Using native Windows zip..." -ForegroundColor Yellow
+$tempDir = Join-Path $env:TEMP "desktop-backup-$Timestamp"
+try {
+    New-Item -ItemType Directory -Force -Path $tempDir | Out-Null
+    $null = robocopy $DesktopPath $tempDir /E /XD node_modules venv .venv backups /NFL /NDL /NJH /NJS
+    if (Test-Path "$tempDir\*") {
+        Compress-Archive -Path "$tempDir\*" -DestinationPath $zipPath -Force
+        Write-Host "Backed up to $DestDir (native zip)" -ForegroundColor Green
+        exit 0
+    }
+} catch {
+    Write-Host "Native zip failed: $_" -ForegroundColor Yellow
+} finally {
+    if (Test-Path $tempDir) { Remove-Item $tempDir -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+# Fallback: 7-Zip
+Write-Host "Native unavailable, using 7-Zip..." -ForegroundColor Yellow
 $SevenZipPaths = @(
     "${env:ProgramFiles}\7-Zip\7z.exe",
     "${env:ProgramFiles(x86)}\7-Zip\7z.exe"
@@ -34,11 +57,7 @@ foreach ($p in $SevenZipPaths) {
 }
 if (-not $SevenZip) { $SevenZip = (Get-Command 7z -ErrorAction SilentlyContinue).Source }
 
-$archivePath = Join-Path $BackupsRoot "desktop-$Timestamp.7z"
-
 if ($SevenZip) {
-    # Compress with 7-Zip; exclude node_modules, venv, .venv
-    Write-Host "Compressing with 7-Zip..." -ForegroundColor Yellow
     $excludeArgs = @("-xr!node_modules", "-xr!venv", "-xr!.venv", "-xr!backups")
     if ($sizeMB -gt ($VolumeSizeMB * 2)) {
         & $SevenZip a "-v${VolumeSizeMB}m" $archivePath $DesktopPath @excludeArgs
@@ -46,29 +65,12 @@ if ($SevenZip) {
         & $SevenZip a $archivePath $DesktopPath @excludeArgs
     }
     if ($LASTEXITCODE -eq 0) {
-        $created = Get-ChildItem $BackupsRoot -Filter "desktop-$Timestamp*"
-        Write-Host "Backed up (compressed):" -ForegroundColor Green
+        $created = Get-ChildItem $DestDir -Filter "desktop*"
+        Write-Host "Backed up to $DestDir (7-Zip):" -ForegroundColor Green
         $created | ForEach-Object { Write-Host "  - $($_.Name)" }
         exit 0
     }
 }
 
-# Fallback: robocopy (exclude) + Compress-Archive
-Write-Host "7-Zip failed or not found. Trying robocopy + Compress-Archive..." -ForegroundColor Yellow
-$zipPath = Join-Path $BackupsRoot "desktop-$Timestamp.zip"
-$tempDir = Join-Path $env:TEMP "desktop-backup-$Timestamp"
-try {
-    New-Item -ItemType Directory -Force -Path $tempDir | Out-Null
-    $null = robocopy $DesktopPath $tempDir /E /XD node_modules venv .venv backups /NFL /NDL /NJH /NJS
-    if (Test-Path "$tempDir\*") {
-        Compress-Archive -Path "$tempDir\*" -DestinationPath $zipPath -Force
-        Write-Host "Backed up to $zipPath" -ForegroundColor Green
-    }
-} catch {
-    Write-Host "Compression failed: $_" -ForegroundColor Red
-} finally {
-    if (Test-Path $tempDir) { Remove-Item $tempDir -Recurse -Force -ErrorAction SilentlyContinue }
-}
-if (Test-Path $zipPath) { exit 0 }
-Write-Host "Compression failed. 7-Zip recommended." -ForegroundColor Red
+Write-Host "Compression failed." -ForegroundColor Red
 exit 1

@@ -23,20 +23,23 @@ set "SZ="
 if exist "C:\Program Files\7-Zip\7z.exe" set "SZ=C:\Program Files\7-Zip\7z.exe"
 if exist "C:\Program Files (x86)\7-Zip\7z.exe" if "!SZ!"=="" set "SZ=C:\Program Files (x86)\7-Zip\7z.exe"
 
-if not defined SZ (
-    echo 7-Zip not found. Install 7-Zip to backup Desktop.
-    exit /b 1
-)
-
 set "VOL_ARG=-v%VOLUME_MB%m"
 
-REM Compress each subdirectory (exclude backups folder)
+REM Native (tar) first; 7-Zip if not available
 for /d %%D in ("%DESKTOP%\*") do (
     if /i "%%~nxD"=="backups" goto :continue_dir
     set "DIRNAME=%%~nxD"
-    set "ARCHIVE=%DEST%\!DIRNAME!.7z"
+    set "ARCHIVE_ZIP=%DEST%\!DIRNAME!.zip"
+    set "ARCHIVE_7Z=%DEST%\!DIRNAME!.7z"
     echo Compressing !DIRNAME!...
-    "%SZ%" a -t7z !VOL_ARG! "!ARCHIVE!" "%%D" -xr!node_modules -xr!venv -xr!.venv
+    tar -a -cf "!ARCHIVE_ZIP!" --exclude=node_modules --exclude=venv --exclude=.venv "%%D" 2>nul
+    if !ERRORLEVEL! neq 0 (
+        if defined SZ (
+            "%SZ%" a -t7z !VOL_ARG! "!ARCHIVE_7Z!" "%%D" -xr!node_modules -xr!venv -xr!.venv
+        ) else (
+            echo Native tool failed, 7-Zip not found. Skipping !DIRNAME!.
+        )
+    )
     :continue_dir
 )
 
@@ -53,7 +56,12 @@ for %%F in ("%DESKTOP%\*") do (
 
 if "!HAS_FILES!"=="1" (
     echo Compressing desktop files...
-    "%SZ%" a -t7z !VOL_ARG! "%DEST%\files.7z" "!FILES_TEMP!"
+    tar -a -cf "%DEST%\files.zip" "!FILES_TEMP!" 2>nul
+    if !ERRORLEVEL! neq 0 (
+        if defined SZ (
+            "%SZ%" a -t7z !VOL_ARG! "%DEST%\files.7z" "!FILES_TEMP!"
+        )
+    )
 )
 if exist "!FILES_TEMP!" rmdir /s /q "!FILES_TEMP!" 2>nul
 
