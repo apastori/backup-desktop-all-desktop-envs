@@ -12,8 +12,6 @@ Backs up the Desktop folder. **`backup-desktop.cmd`** compresses each subdirecto
 | `backup_desktop_ps1.cmd` | Invokes PowerShell script (ExecutionPolicy Bypass). |
 | `backup-desktop.ps1` | Run directly if PowerShell script execution is allowed. |
 
-Output: `Desktop\backups\desktop-YYYYMMDD-HHMMSS\` containing `SubdirName.7z`, `files.7z` (or `.7z.001`, `.7z.002` if split).
-
 ## Usage
 
 ```cmd
