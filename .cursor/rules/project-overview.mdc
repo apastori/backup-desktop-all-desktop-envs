@@ -1,0 +1,26 @@
+---
+description: Project overview and general conventions
+alwaysApply: true
+---
+
+# Backup Tool — Project Overview
+
+This project is a cross-platform backup utility that copies Desktop
+and Documents folders to a target destination.
+
+## Supported Platforms
+- Unix-like systems (Linux, macOS, Git Bash on Windows) → .sh (Bash)
+- Windows legacy/CMD → .bat (Batch)
+- Windows modern → .ps1 (PowerShell)
+
+## General Rules
+- Use as little external dependencies as possible — try only native shell/OS tools
+- All scripts must handle errors gracefully and exit with non-zero codes on failure
+- Target directories: Desktop, Documents (user home-relative paths)
+- Scripts should be idempotent (safe to run multiple times)
+- Always include a usage/help section at the top of each file as comments
+- Always include comments to show what each block of code is doing
+- Use timestamps in backup folder names (e.g. backup_2025-03-29)
+- Log actions to stdout; errors to stderr
+- Follow `.editorconfig` settings for formatting (indentation, line endings, charset).
+- Do not override formatting rules unless explicitly required.

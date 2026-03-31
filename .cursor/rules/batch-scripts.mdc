@@ -1,0 +1,18 @@
+---
+description: Windows Batch scripting conventions
+globs: ["**/*.bat"]
+alwaysApply: false
+---
+
+# Batch Script Rules
+
+- Always start with `@echo off` and `setlocal enabledelayedexpansion`
+- Use `%USERPROFILE%` for the user's home directory
+- Use `robocopy` for copying (built-in on Windows Vista+); avoid xcopy
+- robocopy exit codes 0–7 are success; treat 8+ as errors
+- Use timestamps carefully — format varies by locale; prefer using `wmic` or another local tool to generate reliable timestamps
+- Always check if source folders exist with `if exist`
+- Use `goto :EOF` for early exits; define an `:error` label for error handling
+- Variable names in UPPER_CASE
+- Always quote paths and variables
+- Check errors using `errorlevel` and use `exit /b`.

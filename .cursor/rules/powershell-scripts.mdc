@@ -1,0 +1,20 @@
+---
+description: PowerShell scripting conventions for Windows backup scripts
+globs: ["**/*.ps1"]
+alwaysApply: false
+---
+
+# PowerShell Script Rules
+
+- Target PowerShell 5.1+ for maximum Windows compatibility (avoid PS7-only features
+  unless explicitly requested)
+- Use `$env:USERPROFILE` for the user's home directory
+- Organize code into functions and a `Main` entry point.
+- Use `Copy-Item -Recurse -Force` or `robocopy` via `Start-Process`
+- Wrap logic in try/catch blocks; use `$ErrorActionPreference = 'Stop'`
+- Use `Get-Date -Format "yyyy-MM-dd_HH-mm-ss"` for timestamps
+- Use approved verbs for function names (Backup-Files, Get-SourcePaths, etc.)
+- Add `[CmdletBinding()]` to functions that accept parameters
+- Use `-WhatIf` support where appropriate for dry-run capability
+- Write output with `Write-Host` for user messages, `Write-Error` for errors
+- Enable `Set-StrictMode -Version Latest`.

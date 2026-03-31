@@ -1,0 +1,24 @@
+---
+description: Bash scripting conventions for Unix-like backup scripts
+globs: ["**/*.sh"]
+alwaysApply: false
+---
+
+# Bash Script Rules
+
+- Always start with `#!/usr/bin/env bash`
+- Use `set -euo pipefail` at the top for strict error handling
+- Quote all variables: `"$VAR"` not `$VAR`
+- Use `$HOME` for the user's home directory
+- Use `rsync -av --progress` for copying when available; fall back to `cp -r`
+- Check if source directories exist before attempting backup
+- Use `$(date +%Y-%m-%d_%H-%M-%S)` for timestamps
+- Functions must have descriptive names in snake_case
+- Prefer `[ ]` over `[[ ]]` for conditionals
+- Try to adhere to Posix-standards whenever possible
+- Avoid “spaghetti code”: do not write long, unstructured sequences of commands.
+- Organize scripts into small, single-purpose functions with clear names.
+- Use a `main()` function as the entry point to orchestrate execution flow.
+- Each function should perform one task only (separation of concerns).
+- Prefer readability and modularity over compact but unclear code.
+
