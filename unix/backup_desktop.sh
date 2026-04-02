@@ -63,10 +63,10 @@ done
 
 resolve_desktop() {
     if command -v xdg-user-dir >/dev/null 2>&1; then
-        local d
-        d="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
-        if [ -n "$d" ] && [ -d "$d" ]; then
-            printf '%s' "$d"
+        local desktop
+        desktop="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
+        if [ -n "$desktop" ] && [ -d "$desktop" ]; then
+            printf '%s' "$desktop"
             return
         fi
     fi
@@ -79,10 +79,10 @@ resolve_desktop() {
 
 resolve_documents() {
     if command -v xdg-user-dir >/dev/null 2>&1; then
-        local d
-        d="$(xdg-user-dir DOCUMENTS 2>/dev/null || true)"
-        if [ -n "$d" ] && [ -d "$d" ]; then
-            printf '%s' "$d"
+        local documents
+        documents="$(xdg-user-dir DOCUMENTS 2>/dev/null || true)"
+        if [ -n "$documents" ] && [ -d "$documents" ]; then
+            printf '%s' "$documents"
             return
         fi
     fi
@@ -134,10 +134,10 @@ write_manifest() {
     local compressed="$5"
     local duration="$6"
     local host
-    local cbool="false"
+    local compressed_bool="false"
     host="$(hostname 2>/dev/null || echo unknown)"
-    if [ "$compressed" -eq 1 ]; then
-        cbool="true"
+    if [ "$compressed_bool" -eq 1 ]; then
+        compressed_bool="true"
     fi
 
     cat >"${run_dir}/manifest.json" <<EOF
@@ -152,7 +152,7 @@ write_manifest() {
     "Documents": "$(escape_json "$documents")"
   },
   "excludes": ["node_modules","venv",".venv","backups",".git"],
-  "compressed": ${cbool},
+  "compressed": ${compressed_bool},
   "durationSec": ${duration},
   "shell": "bash"
 }
