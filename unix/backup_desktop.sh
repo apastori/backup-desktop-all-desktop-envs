@@ -136,7 +136,7 @@ write_manifest() {
     local host
     local compressed_bool="false"
     host="$(hostname 2>/dev/null || echo unknown)"
-    if [ "$compressed_bool" -eq 1 ]; then
+    if [ "$compressed" -eq 1 ]; then
         compressed_bool="true"
     fi
 
