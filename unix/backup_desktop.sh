@@ -1,0 +1,252 @@
+#!/usr/bin/env bash
+#
+# Snapshot backup: copies Desktop and Documents into one timestamped folder.
+#
+# Usage:
+#   ./backup_desktop.sh
+#   BACKUP_ROOT=/path/to/backups ./backup_desktop.sh
+#   ./backup_desktop.sh --compress --retention-days 30
+#
+# Environment:
+#   BACKUP_ROOT — destination root (default: ~/Desktop/backups)
+
+set -euo pipefail
+
+COMPRESS=0
+RETENTION_DAYS=0
+RETENTION_COUNT=0
+BACKUP_ROOT_ARG=""
+
+EXCLUDE_RSYNC=(
+    --exclude='node_modules/'
+    --exclude='venv/'
+    --exclude='.venv/'
+    --exclude='backups/'
+    --exclude='.git/'
+)
+
+usage() {
+    echo "Usage: $0 [--compress] [--retention-days N] [--retention-count M] [--backup-root DIR]" >&2
+    exit 1
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --compress)
+            COMPRESS=1
+            shift
+            ;;
+        --retention-days)
+            [ $# -ge 2 ] || usage
+            RETENTION_DAYS="$2"
+            shift 2
+            ;;
+        --retention-count)
+            [ $# -ge 2 ] || usage
+            RETENTION_COUNT="$2"
+            shift 2
+            ;;
+        --backup-root)
+            [ $# -ge 2 ] || usage
+            BACKUP_ROOT_ARG="$2"
+            shift 2
+            ;;
+        -h|--help)
+            usage
+            ;;
+        *)
+            echo "Unknown option: $1" >&2
+            usage
+            ;;
+    esac
+done
+
+resolve_desktop() {
+    if command -v xdg-user-dir >/dev/null 2>&1; then
+        local d
+        d="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
+        if [ -n "$d" ] && [ -d "$d" ]; then
+            printf '%s' "$d"
+            return
+        fi
+    fi
+    if [ -n "${XDG_DESKTOP_DIR:-}" ] && [ -d "${XDG_DESKTOP_DIR}" ]; then
+        printf '%s' "${XDG_DESKTOP_DIR}"
+        return
+    fi
+    printf '%s' "${HOME}/Desktop"
+}
+
+resolve_documents() {
+    if command -v xdg-user-dir >/dev/null 2>&1; then
+        local d
+        d="$(xdg-user-dir DOCUMENTS 2>/dev/null || true)"
+        if [ -n "$d" ] && [ -d "$d" ]; then
+            printf '%s' "$d"
+            return
+        fi
+    fi
+    if [ -n "${XDG_DOCUMENTS_DIR:-}" ] && [ -d "${XDG_DOCUMENTS_DIR}" ]; then
+        printf '%s' "${XDG_DOCUMENTS_DIR}"
+        return
+    fi
+    printf '%s' "${HOME}/Documents"
+}
+
+resolve_backup_root() {
+    if [ -n "$BACKUP_ROOT_ARG" ]; then
+        printf '%s' "$BACKUP_ROOT_ARG"
+    elif [ -n "${BACKUP_ROOT:-}" ]; then
+        printf '%s' "${BACKUP_ROOT}"
+    else
+        printf '%s' "$(resolve_desktop)/backups"
+    fi
+}
+
+run_folder_name() {
+    date "+backup_%Y%m%d-%H%M%S"
+}
+
+copy_one() {
+    local label="$1"
+    local src="$2"
+    local dest="$3"
+
+    if [ ! -d "$src" ]; then
+        echo "Warning: source not found, skipping ${label}: $src" >&2
+        return 0
+    fi
+
+    mkdir -p "$dest"
+    echo "Copying ${label}..." >&2
+    rsync -a "${EXCLUDE_RSYNC[@]}" "$src/" "$dest/"
+}
+
+escape_json() {
+    printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
+}
+
+write_manifest() {
+    local run_dir="$1"
+    local backup_root="$2"
+    local desktop="$3"
+    local documents="$4"
+    local compressed="$5"
+    local duration="$6"
+    local host
+    local cbool="false"
+    host="$(hostname 2>/dev/null || echo unknown)"
+    if [ "$compressed" -eq 1 ]; then
+        cbool="true"
+    fi
+
+    cat >"${run_dir}/manifest.json" <<EOF
+{
+  "schema": "backup-desktop/1",
+  "completedUtc": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+  "hostname": "$(escape_json "$host")",
+  "backupRoot": "$(escape_json "$backup_root")",
+  "runDir": "$(escape_json "$run_dir")",
+  "sources": {
+    "Desktop": "$(escape_json "$desktop")",
+    "Documents": "$(escape_json "$documents")"
+  },
+  "excludes": ["node_modules","venv",".venv","backups",".git"],
+  "compressed": ${cbool},
+  "durationSec": ${duration},
+  "shell": "bash"
+}
+EOF
+    echo "Wrote manifest: ${run_dir}/manifest.json" >&2
+}
+
+append_log() {
+    local backup_root="$1"
+    local msg="$2"
+    local log_dir="${backup_root}/logs"
+    mkdir -p "$log_dir"
+    echo "$(date +%Y-%m-%d\ %H:%M:%S) ${msg}" | tee -a "${log_dir}/backup.log"
+}
+
+compress_run_subfolders() {
+    local run_dir="$1"
+    local name
+    for name in Desktop Documents; do
+        local folder="${run_dir}/${name}"
+        if [ ! -d "$folder" ]; then
+            continue
+        fi
+        echo "Compressing ${name}..." >&2
+        ( cd "$run_dir" && tar -czf "${name}.tar.gz" "$name" && rm -rf "$name" )
+    done
+}
+
+apply_retention() {
+    local backup_root="$1"
+    local days="$2"
+    local count="$3"
+
+    if [ "$days" -le 0 ] && [ "$count" -le 0 ]; then
+        return 0
+    fi
+
+    if [ "$count" -gt 0 ]; then
+        local idx=0
+        local d
+        while IFS= read -r d; do
+            idx=$((idx + 1))
+            if [ "$idx" -gt "$count" ]; then
+                echo "Removed old backup (count): $d" >&2
+                rm -rf "$d"
+            fi
+        done < <(ls -td "${backup_root}"/backup_* 2>/dev/null || true)
+    fi
+
+    if [ "$days" -gt 0 ]; then
+        find "$backup_root" -maxdepth 1 -mindepth 1 -type d -name 'backup_*' -mtime "+${days}" -print 2>/dev/null | while IFS= read -r d; do
+            echo "Removed old backup (age): $d" >&2
+            rm -rf "$d"
+        done
+    fi
+}
+
+main() {
+    local start
+    start="$(date +%s)"
+
+    local desktop documents backup_root
+    desktop="$(resolve_desktop)"
+    documents="$(resolve_documents)"
+    backup_root="$(resolve_backup_root)"
+    mkdir -p "$backup_root"
+    backup_root="$(cd "$backup_root" && pwd)"
+
+    local run_name dest
+    run_name="$(run_folder_name)"
+    dest="${backup_root}/${run_name}"
+    mkdir -p "$dest"
+
+    copy_one "Desktop" "$desktop" "${dest}/Desktop"
+    copy_one "Documents" "$documents" "${dest}/Documents"
+
+    if [ "$COMPRESS" -eq 1 ]; then
+        compress_run_subfolders "$dest"
+    fi
+
+    local end duration
+    end="$(date +%s)"
+    duration=$((end - start))
+
+    write_manifest "$dest" "$backup_root" "$desktop" "$documents" "$COMPRESS" "$duration"
+    local suffix=""
+    if [ "$COMPRESS" -eq 1 ]; then
+        suffix=" (compressed)"
+    fi
+    append_log "$backup_root" "OK ${run_name}${suffix}"
+
+    apply_retention "$backup_root" "$RETENTION_DAYS" "$RETENTION_COUNT"
+
+    echo "Backup complete: $dest" >&2
+}
+
+main

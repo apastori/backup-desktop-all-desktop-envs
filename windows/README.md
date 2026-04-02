@@ -1,21 +1,53 @@
 # Windows backup scripts
 
-## Desktop backup
+## Snapshot backup (Desktop + Documents)
 
-Backs up the Desktop folder. **`backup-desktop.cmd`** compresses each subdirectory separately and top-level files into `Desktop\backups\desktop-YYYYMMDD-HHMMSS/`. Large archives are split into 500 MB volumes (`.7z.001`, `.7z.002`, …).
+Each run creates one folder: `Desktop\backups\backup_YYYYMMDD-HHmmss\` with `Desktop\` and `Documents\` copies (or `.zip` archives when compression is enabled).
 
-**Exclusions:** Scripts must not compress `node_modules` (Node.js projects) or `venv` / `.venv` (Python virtual environments).
+**Exclusions (recursive):** `node_modules`, `venv`, `.venv`, `backups`, `.git`
 
-| Script | Use when |
-|--------|----------|
-| `backup-desktop.cmd` | **Recommended.** Per-directory compression + split when large. Requires 7-Zip. |
-| `backup_desktop_ps1.cmd` | Invokes PowerShell script (ExecutionPolicy Bypass). |
-| `backup-desktop.ps1` | Run directly if PowerShell script execution is allowed. |
+**Robocopy** uses `/XJ` so Windows junctions under Documents (e.g. Music/Pictures) are skipped and runs stay reliable.
 
-## Usage
+| Script | Role |
+|--------|------|
+| `backup_desktop.cmd` | **No PowerShell.** Pure `cmd.exe` + `robocopy` (Windows Vista+). Use on locked-down or legacy hosts. Writes `manifest.txt` and optional `BACKUP_*` env toggles. |
+| `backup_desktop_ps1.cmd` | Runs `backup_desktop.ps1` with `ExecutionPolicy Bypass`. |
+| `backup_desktop.ps1` | Full feature set: JSON `manifest.json`, `-Compress`, `-RetentionDays`, `-RetentionCount`, `-WhatIf`. |
 
-```cmd
-windows\backup-desktop.cmd
+**EditorConfig** (repo root) sets UTF-8 BOM and CRLF for `*.ps1` and `*.cmd` / `*.bat`. **Cursor** batch rules live under `.cursor/rules/batch-scripts.mdc` (applies to `*.bat` and `*.cmd`).
+
+## Usage (PowerShell script)
+
+```powershell
+.\backup_desktop.ps1 -BackupRoot "D:\backups" -Compress -RetentionDays 30 -RetentionCount 12
 ```
 
-Or double-click in Explorer. Uses native tool (Compress-Archive / tar) first; **7-Zip** if native is unavailable.
+Or via launcher:
+
+```cmd
+windows\backup_desktop_ps1.cmd
+```
+
+- **`-BackupRoot`** — destination root (default: `%USERPROFILE%\Desktop\backups`; override with env `BACKUP_ROOT`).
+- **`-Compress`** — after copy, replace each of `Desktop` / `Documents` with `Desktop.zip` / `Documents.zip` (tar when available, else `Compress-Archive`).
+- **`-RetentionDays`** / **`-RetentionCount`** — optional pruning of older `backup_*` folders (0 = disabled).
+- **`-WhatIf`** — `robocopy /L` only (lists files that would be copied); nothing is written under `BACKUP_ROOT`.
+
+Logs append to `<BackupRoot>\logs\backup.log`. Each run writes `manifest.json` (PowerShell) or `manifest.txt` (legacy `.cmd`) inside the run folder.
+
+## Usage (legacy `cmd` only)
+
+```cmd
+windows\backup_desktop.cmd
+```
+
+Optional **environment variables** (same `BACKUP_ROOT` as above):
+
+| Variable | Meaning |
+|----------|---------|
+| `BACKUP_ROOT` | Destination root (default `%USERPROFILE%\Desktop\backups`). |
+| `BACKUP_COMPRESS=1` | After copy, build `Desktop.zip` / `Documents.zip` with `tar.exe` if on PATH (Windows 10+). |
+| `BACKUP_RETENTION_COUNT` | Keep newest N `backup_*` folders; delete older (0 = off). |
+| `BACKUP_DRY_RUN=1` | `robocopy /L` only (list). |
+
+Retention **by age** (days) is only in `backup_desktop.ps1` / Unix `backup_desktop.sh`, not in the pure `.cmd` path.

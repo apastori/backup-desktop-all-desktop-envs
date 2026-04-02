@@ -1,76 +1,283 @@
-# Backup Desktop folder. Always compresses; splits into volumes if very large.
-# Run directly, or via backup-desktop.cmd if ExecutionPolicy blocks scripts
+﻿# Snapshot backup: copies Desktop and Documents into one timestamped folder.
+#
+# Usage:
+#   .\backup_desktop.ps1
+#   .\backup_desktop.ps1 -BackupRoot "D:\backups" -Compress
+#   .\backup_desktop.ps1 -RetentionDays 30 -RetentionCount 12
+#
+# Environment:
+#   BACKUP_ROOT — default destination (overridden by -BackupRoot)
+#
+# Run via backup_desktop_ps1.cmd if execution policy blocks scripts.
+# -WhatIf: robocopy /L only; nothing is written.
 
+[CmdletBinding(SupportsShouldProcess = $true)]
 param(
-    [int] $VolumeSizeMB = 500   # Split into N-MB volumes when compressing large backup
+    [string] $BackupRoot = "",
+    [switch] $Compress,
+    [int] $RetentionDays = 0,
+    [int] $RetentionCount = 0
 )
 
+Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
-$DesktopPath = [Environment]::GetFolderPath("Desktop")
-$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$BackupsRoot = Join-Path $DesktopPath "backups"
-$Timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
 
-if (-not (Test-Path $DesktopPath)) {
-    Write-Host "Desktop not found: $DesktopPath" -ForegroundColor Red
-    exit 1
+# Directory names excluded from copy (recursive): dev caches, backup output, VCS metadata.
+$script:ExcludeDirs = @("node_modules", "venv", ".venv", "backups", ".git")
+
+function Test-RobocopySuccess {
+    [CmdletBinding()]
+    param([int] $ExitCode)
+    # Robocopy: 0–7 = success (with different copy semantics); 8+ = failure.
+    return ($ExitCode -ge 0 -and $ExitCode -lt 8)
 }
 
-# Get Desktop size (MB)
-$sizeBytes = (Get-ChildItem -Path $DesktopPath -Recurse -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum
-$sizeMB = [math]::Round($sizeBytes / 1MB, 2)
-Write-Host "Desktop size: $sizeMB MB" -ForegroundColor Cyan
-
-New-Item -ItemType Directory -Force -Path $BackupsRoot | Out-Null
-$DestDir = Join-Path $BackupsRoot "desktop-$Timestamp"
-New-Item -ItemType Directory -Force -Path $DestDir | Out-Null
-
-$archivePath = Join-Path $DestDir "desktop.7z"
-$zipPath = Join-Path $DestDir "desktop.zip"
-
-# Native tool first (Compress-Archive), then 7-Zip
-Write-Host "Using native Windows zip..." -ForegroundColor Yellow
-$tempDir = Join-Path $env:TEMP "desktop-backup-$Timestamp"
-try {
-    New-Item -ItemType Directory -Force -Path $tempDir | Out-Null
-    $null = robocopy $DesktopPath $tempDir /E /XD node_modules venv .venv backups /NFL /NDL /NJH /NJS
-    if (Test-Path "$tempDir\*") {
-        Compress-Archive -Path "$tempDir\*" -DestinationPath $zipPath -Force
-        Write-Host "Backed up to $DestDir (native zip)" -ForegroundColor Green
-        exit 0
+function Get-ResolvedBackupRoot {
+    $path = $null
+    if ($BackupRoot -and $BackupRoot.Trim().Length -gt 0) {
+        $path = $BackupRoot.Trim()
     }
-} catch {
-    Write-Host "Native zip failed: $_" -ForegroundColor Yellow
-} finally {
-    if (Test-Path $tempDir) { Remove-Item $tempDir -Recurse -Force -ErrorAction SilentlyContinue }
-}
-
-# Fallback: 7-Zip
-Write-Host "Native unavailable, using 7-Zip..." -ForegroundColor Yellow
-$SevenZipPaths = @(
-    "${env:ProgramFiles}\7-Zip\7z.exe",
-    "${env:ProgramFiles(x86)}\7-Zip\7z.exe"
-)
-$SevenZip = $null
-foreach ($p in $SevenZipPaths) {
-    if (Test-Path $p) { $SevenZip = $p; break }
-}
-if (-not $SevenZip) { $SevenZip = (Get-Command 7z -ErrorAction SilentlyContinue).Source }
-
-if ($SevenZip) {
-    $excludeArgs = @("-xr!node_modules", "-xr!venv", "-xr!.venv", "-xr!backups")
-    if ($sizeMB -gt ($VolumeSizeMB * 2)) {
-        & $SevenZip a "-v${VolumeSizeMB}m" $archivePath $DesktopPath @excludeArgs
-    } else {
-        & $SevenZip a $archivePath $DesktopPath @excludeArgs
+    elseif ($env:BACKUP_ROOT -and $env:BACKUP_ROOT.Trim().Length -gt 0) {
+        $path = $env:BACKUP_ROOT.Trim()
     }
-    if ($LASTEXITCODE -eq 0) {
-        $created = Get-ChildItem $DestDir -Filter "desktop*"
-        Write-Host "Backed up to $DestDir (7-Zip):" -ForegroundColor Green
-        $created | ForEach-Object { Write-Host "  - $($_.Name)" }
-        exit 0
+    else {
+        $desktop = [Environment]::GetFolderPath("Desktop")
+        $path = Join-Path $desktop "backups"
+    }
+    if (-not (Test-Path -LiteralPath $path)) {
+        [void][System.IO.Directory]::CreateDirectory($path)
+    }
+    return (Resolve-Path -LiteralPath $path).Path
+}
+
+function Get-SourceDirectoryPair {
+    $desktop = [Environment]::GetFolderPath("Desktop")
+    $documents = [Environment]::GetFolderPath("MyDocuments")
+    return @{
+        Desktop   = $desktop
+        Documents = $documents
     }
 }
 
-Write-Host "Compression failed." -ForegroundColor Red
-exit 1
+function Get-RunFolderName {
+    $ts = Get-Date -Format "yyyyMMdd-HHmmss"
+    return "backup_$ts"
+}
+
+function Build-RobocopyExcludeArgs {
+    $args = @("/XD")
+    $args += $script:ExcludeDirs
+    return $args
+}
+
+function Invoke-DesktopDocumentsBackup {
+    [CmdletBinding()]
+    param(
+        [hashtable] $Sources,
+        [string] $RunDir,
+        [switch] $DryRun
+    )
+
+    $xdArgs = Build-RobocopyExcludeArgs
+    # /XJ: skip junction points (Windows Documents often has localized junctions to Music/Pictures/Videos).
+    $robocopyBase = @(
+        "/E", "/COPY:DAT", "/XJ", "/R:2", "/W:2",
+        "/NFL", "/NDL", "/NJH", "/NJS", "/NP"
+    )
+    if ($DryRun) {
+        $robocopyBase += "/L"
+    }
+
+    $pairs = @(
+        @{ Label = "Desktop"; Path = $Sources.Desktop },
+        @{ Label = "Documents"; Path = $Sources.Documents }
+    )
+
+    foreach ($p in $pairs) {
+        $label = $p.Label
+        $src = $p.Path
+        $dest = Join-Path $RunDir $label
+
+        if (-not (Test-Path -LiteralPath $src)) {
+            Write-Warning "Source not found, skipping ${label}: $src"
+            continue
+        }
+
+        [void][System.IO.Directory]::CreateDirectory($dest)
+        Write-Host "$(if ($DryRun) { 'WhatIf: listing' } else { 'Copying' }) $label..." -ForegroundColor Cyan
+
+        $allArgs = @($src, $dest) + $robocopyBase + $xdArgs
+        & robocopy @allArgs
+        $code = $LASTEXITCODE
+        if (-not (Test-RobocopySuccess -ExitCode $code)) {
+            if ($DryRun) {
+                Write-Warning "robocopy /L exited with $code for $label (listing may still be useful; check output above)."
+            }
+            else {
+                throw "robocopy failed for $label (exit $code)."
+            }
+        }
+    }
+}
+
+function Compress-RunSubfolders {
+    [CmdletBinding()]
+    param([string] $RunDir)
+
+    # Prefer tar (Windows 10+); creates .zip when extension is .zip.
+    $tar = Get-Command tar -ErrorAction SilentlyContinue
+    foreach ($name in @("Desktop", "Documents")) {
+        $folder = Join-Path $RunDir $name
+        if (-not (Test-Path -LiteralPath $folder)) {
+            continue
+        }
+        $zipPath = Join-Path $RunDir "$name.zip"
+        Write-Host "Compressing $name..." -ForegroundColor Yellow
+        if ($tar) {
+            Push-Location $RunDir
+            try {
+                & tar.exe -a -cf $zipPath $name
+                if ($LASTEXITCODE -ne 0) {
+                    throw "tar compression failed for $name (exit $LASTEXITCODE)."
+                }
+            }
+            finally {
+                Pop-Location
+            }
+        }
+        else {
+            Compress-Archive -Path $folder -DestinationPath $zipPath -Force
+        }
+        Remove-Item -LiteralPath $folder -Recurse -Force
+    }
+}
+
+function Write-RunManifest {
+    [CmdletBinding()]
+    param(
+        [string] $RunDir,
+        [hashtable] $Sources,
+        [string] $BackupRoot,
+        [bool] $Compressed,
+        [double] $DurationSec
+    )
+
+    $manifestPath = Join-Path $RunDir "manifest.json"
+    $o = [ordered]@{
+        schema      = "backup-desktop/1"
+        completedUtc = (Get-Date).ToUniversalTime().ToString("o")
+        hostname     = $env:COMPUTERNAME
+        os           = [System.Environment]::OSVersion.VersionString
+        backupRoot   = $BackupRoot
+        runDir       = $RunDir
+        sources      = @{
+            Desktop   = $Sources.Desktop
+            Documents = $Sources.Documents
+        }
+        excludes     = $script:ExcludeDirs
+        compressed   = $Compressed
+        durationSec  = [math]::Round($DurationSec, 3)
+        psVersion    = $PSVersionTable.PSVersion.ToString()
+    }
+    $json = $o | ConvertTo-Json -Depth 5
+    Set-Content -LiteralPath $manifestPath -Value $json -Encoding UTF8
+    Write-Host "Wrote manifest: $manifestPath" -ForegroundColor Green
+}
+
+function Write-LogLine {
+    [CmdletBinding()]
+    param(
+        [string] $BackupRoot,
+        [string] $Message
+    )
+
+    $logDir = Join-Path $BackupRoot "logs"
+    if (-not (Test-Path -LiteralPath $logDir)) {
+        [void][System.IO.Directory]::CreateDirectory($logDir)
+    }
+    $logFile = Join-Path $logDir "backup.log"
+    $line = "{0} {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $Message
+    Add-Content -LiteralPath $logFile -Value $line -Encoding UTF8
+    Write-Host $line
+}
+
+function Invoke-RetentionPolicy {
+    [CmdletBinding()]
+    param(
+        [string] $BackupRoot,
+        [int] $RetentionDays,
+        [int] $RetentionCount
+    )
+
+    if ($RetentionDays -le 0 -and $RetentionCount -le 0) {
+        return
+    }
+
+    $runs = Get-ChildItem -LiteralPath $BackupRoot -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -like "backup_*" } |
+        Sort-Object CreationTimeUtc -Descending
+
+    if ($RetentionCount -gt 0 -and $runs.Count -gt $RetentionCount) {
+        $toRemove = $runs | Select-Object -Skip $RetentionCount
+        foreach ($d in $toRemove) {
+            Remove-Item -LiteralPath $d.FullName -Recurse -Force
+            Write-Host "Removed old backup (count): $($d.Name)" -ForegroundColor DarkYellow
+        }
+        $runs = Get-ChildItem -LiteralPath $BackupRoot -Directory -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -like "backup_*" } |
+            Sort-Object CreationTimeUtc -Descending
+    }
+
+    if ($RetentionDays -gt 0) {
+        $cutoff = (Get-Date).AddDays(-$RetentionDays)
+        foreach ($d in $runs) {
+            if ($d.CreationTime -lt $cutoff) {
+                Remove-Item -LiteralPath $d.FullName -Recurse -Force
+                Write-Host "Removed old backup (age): $($d.Name)" -ForegroundColor DarkYellow
+            }
+        }
+    }
+}
+
+function Main {
+    if ($WhatIfPreference) {
+        $sources = Get-SourceDirectoryPair
+        Write-Host "WhatIf: robocopy /L only (list files that would be copied); no backup under BACKUP_ROOT." -ForegroundColor Cyan
+        $dummy = Join-Path $env:TEMP ("backup-whatif-" + (Get-Date -Format "yyyyMMddHHmmss"))
+        [void][System.IO.Directory]::CreateDirectory($dummy)
+        try {
+            Invoke-DesktopDocumentsBackup -Sources $sources -RunDir $dummy -DryRun
+        }
+        finally {
+            Remove-Item -LiteralPath $dummy -Recurse -Force -ErrorAction SilentlyContinue -WhatIf:$false
+        }
+        return
+    }
+
+    $sources = Get-SourceDirectoryPair
+    $root = Get-ResolvedBackupRoot
+
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $runName = Get-RunFolderName
+    $runDir = Join-Path $root $runName
+    [void][System.IO.Directory]::CreateDirectory($runDir)
+
+    try {
+        Invoke-DesktopDocumentsBackup -Sources $sources -RunDir $runDir
+        if ($Compress) {
+            Compress-RunSubfolders -RunDir $runDir
+        }
+    }
+    finally {
+        $sw.Stop()
+    }
+
+    Write-RunManifest -RunDir $runDir -Sources $sources -BackupRoot $root -Compressed:$Compress -DurationSec $sw.Elapsed.TotalSeconds
+    Write-LogLine -BackupRoot $root -Message "OK $runName$(if ($Compress) { ' (compressed)' })"
+
+    Invoke-RetentionPolicy -BackupRoot $root -RetentionDays $RetentionDays -RetentionCount $RetentionCount
+
+    Write-Host "Backup complete: $runDir" -ForegroundColor Green
+}
+
+Main

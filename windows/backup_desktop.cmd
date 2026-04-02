@@ -1,70 +1,160 @@
-@echo off
+﻿@echo off
+REM Snapshot backup (Desktop + Documents) using robocopy only — no PowerShell.
+REM For full features (JSON manifest, -WhatIf, retention days) use backup_desktop.ps1 via backup_desktop_ps1.cmd.
+REM
+REM Usage: backup_desktop.cmd
+REM Environment (optional):
+REM   BACKUP_ROOT           — destination root (default: %%USERPROFILE%%\Desktop\backups)
+REM   BACKUP_COMPRESS=1     — after copy, zip Desktop/Documents with tar.exe if available (Windows 10+)
+REM   BACKUP_RETENTION_COUNT — keep newest N backup_* folders; delete older (0 = off)
+REM   BACKUP_DRY_RUN=1      — robocopy /L only (list files that would be copied); run folder is still created
+REM
+REM Excludes (recursive): node_modules, venv, .venv, backups, .git — robocopy /XJ skips junctions under Documents.
+
 setlocal enabledelayedexpansion
-REM Compress each Desktop subdirectory separately + top-level files.
-REM Splits into 500MB volumes when an archive would be too large.
 
-set "DESKTOP=%USERPROFILE%\Desktop"
-set "SCRIPT_DIR=%~dp0"
-set "BACKUPS=%DESKTOP%\backups"
-set "VOLUME_MB=500"
+set "EXITCODE=0"
 
-for /f "delims=" %%a in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss"') do set "TIMESTAMP=%%a"
+REM Timestamp: wmic LocalDateTime is locale-independent (Vista+). Fallback: locale-dependent %%date%%/%%time%%.
+set "TS="
+for /f "tokens=2 delims==" %%a in ('wmic os get localdatetime /value 2^>nul') do set "DT=%%a"
+if defined DT (
+    set "TS=!DT:~0,8!-!DT:~8,6!"
+) else (
+    call :FallbackTimestamp
+)
 
-if not exist "%DESKTOP%" (
-    echo Desktop not found: %DESKTOP%
+if not defined TS (
+    echo ERROR: Could not build backup timestamp. >&2
     exit /b 1
 )
 
-if not exist "%BACKUPS%" mkdir "%BACKUPS%"
-set "DEST=%BACKUPS%\desktop-%TIMESTAMP%"
-mkdir "%DEST%"
+set "RUN_FOLDER=backup_!TS!"
+set "DESKTOP=%USERPROFILE%\Desktop"
+set "DOCUMENTS=%USERPROFILE%\Documents"
 
-set "SZ="
-if exist "C:\Program Files\7-Zip\7z.exe" set "SZ=C:\Program Files\7-Zip\7z.exe"
-if exist "C:\Program Files (x86)\7-Zip\7z.exe" if "!SZ!"=="" set "SZ=C:\Program Files (x86)\7-Zip\7z.exe"
-
-set "VOL_ARG=-v%VOLUME_MB%m"
-
-REM Native (tar) first; 7-Zip if not available
-for /d %%D in ("%DESKTOP%\*") do (
-    if /i "%%~nxD"=="backups" goto :continue_dir
-    set "DIRNAME=%%~nxD"
-    set "ARCHIVE_ZIP=%DEST%\!DIRNAME!.zip"
-    set "ARCHIVE_7Z=%DEST%\!DIRNAME!.7z"
-    echo Compressing !DIRNAME!...
-    tar -a -cf "!ARCHIVE_ZIP!" --exclude=node_modules --exclude=venv --exclude=.venv "%%D" 2>nul
-    if !ERRORLEVEL! neq 0 (
-        if defined SZ (
-            "%SZ%" a -t7z !VOL_ARG! "!ARCHIVE_7Z!" "%%D" -xr!node_modules -xr!venv -xr!.venv
-        ) else (
-            echo Native tool failed, 7-Zip not found. Skipping !DIRNAME!.
-        )
-    )
-    :continue_dir
+if defined BACKUP_ROOT (
+    set "ROOT=!BACKUP_ROOT!"
+) else (
+    set "ROOT=!DESKTOP!\backups"
 )
 
-REM Compress top-level files
-set "FILES_TEMP=%TEMP%\desktop-files-%TIMESTAMP%"
-mkdir "!FILES_TEMP!" 2>nul
-set "HAS_FILES=0"
-for %%F in ("%DESKTOP%\*") do (
-    if not exist "%%F\" (
-        copy "%%F" "!FILES_TEMP!\" >nul 2>&1
-        set "HAS_FILES=1"
-    )
+if not exist "!ROOT!" mkdir "!ROOT!"
+set "RUN=!ROOT!\!RUN_FOLDER!"
+
+if not exist "!RUN!" mkdir "!RUN!"
+
+call :RobocopyOne "!DESKTOP!" "!RUN!\Desktop" Desktop
+if errorlevel 1 set "EXITCODE=1" & goto :Done
+
+call :RobocopyOne "!DOCUMENTS!" "!RUN!\Documents" Documents
+if errorlevel 1 set "EXITCODE=1" & goto :Done
+
+if /i "!BACKUP_COMPRESS!"=="1" (
+    call :CompressRun
+    if errorlevel 1 set "EXITCODE=1" & goto :Done
 )
 
-if "!HAS_FILES!"=="1" (
-    echo Compressing desktop files...
-    tar -a -cf "%DEST%\files.zip" "!FILES_TEMP!" 2>nul
-    if !ERRORLEVEL! neq 0 (
-        if defined SZ (
-            "%SZ%" a -t7z !VOL_ARG! "%DEST%\files.7z" "!FILES_TEMP!"
-        )
-    )
-)
-if exist "!FILES_TEMP!" rmdir /s /q "!FILES_TEMP!" 2>nul
+call :WriteManifestTxt
+call :AppendLog
 
-echo.
-echo Backed up to %DEST%
+if defined BACKUP_RETENTION_COUNT if not "!BACKUP_RETENTION_COUNT!"=="0" call :RetentionCount
+
+if "!EXITCODE!"=="0" (
+    echo Backup complete: !RUN!
+) else (
+    echo Backup finished with errors. >&2
+)
+
+goto :Done
+
+:FallbackTimestamp
+set "TS=%date:~-4,4%%date:~-10,2%%date:~-7,2%-%time:~0,2%%time:~3,2%%time:~6,2%"
+set "TS=!TS: =0!"
 exit /b 0
+
+:RobocopyOne
+set "SRC=%~1"
+set "DST=%~2"
+set "LABEL=%~3"
+if not exist "!SRC!" (
+    echo Warning: source not found, skipping !LABEL!: !SRC! >&2
+    exit /b 0
+)
+if not exist "!DST!" mkdir "!DST!"
+set "EXTRA="
+if /i "!BACKUP_DRY_RUN!"=="1" set "EXTRA=/L"
+robocopy "!SRC!" "!DST!" /E /COPY:DAT /XJ /XD node_modules venv .venv backups .git /R:2 /W:2 /NFL /NDL /NJH /NJS /NP !EXTRA!
+set "RC=!ERRORLEVEL!"
+if !RC! GEQ 8 (
+    echo robocopy failed for !LABEL! exit !RC! >&2
+    exit /b 1
+)
+exit /b 0
+
+:CompressRun
+where tar >nul 2>&1
+if errorlevel 1 (
+    echo WARNING: BACKUP_COMPRESS=1 but tar.exe not found. Leaving folders uncompressed. >&2
+    exit /b 0
+)
+pushd "!RUN!"
+if exist "Desktop" (
+    tar -a -cf "Desktop.zip" "Desktop"
+    if errorlevel 1 (
+        popd
+        exit /b 1
+    )
+    rd /s /q "Desktop"
+)
+if exist "Documents" (
+    tar -a -cf "Documents.zip" "Documents"
+    if errorlevel 1 (
+        popd
+        exit /b 1
+    )
+    rd /s /q "Documents"
+)
+popd
+exit /b 0
+
+:WriteManifestTxt
+set "HOSTNAME=%COMPUTERNAME%"
+for /f "delims=" %%h in ('hostname 2^>nul') do set "HOSTNAME=%%h"
+set "MANIFEST=!RUN!\manifest.txt"
+(
+    echo schema=backup-desktop/1-cmd
+    echo run=!RUN_FOLDER!
+    echo completed_local=%date% %time%
+    echo hostname=!HOSTNAME!
+    echo backup_root=!ROOT!
+    echo run_dir=!RUN!
+    echo desktop_src=!DESKTOP!
+    echo documents_src=!DOCUMENTS!
+    if /i "!BACKUP_COMPRESS!"=="1" (echo compressed=1) else (echo compressed=0)
+) > "!MANIFEST!"
+echo Wrote manifest: !MANIFEST!
+exit /b 0
+
+:AppendLog
+if not exist "!ROOT!\logs" mkdir "!ROOT!\logs"
+echo %date% %time% OK !RUN_FOLDER!>> "!ROOT!\logs\backup.log"
+exit /b 0
+
+:RetentionCount
+set /a RCOUNT=0 2>nul
+set /a RCOUNT=!BACKUP_RETENTION_COUNT! 2>nul
+if "!RCOUNT!"=="0" exit /b 0
+set "IDX=0"
+for /f "delims=" %%D in ('dir /b /ad /o-n "!ROOT!\backup_*" 2^>nul') do (
+    set /a IDX+=1
+    if !IDX! gtr !RCOUNT! (
+        echo Removed old backup ^(count^): %%D
+        rd /s /q "!ROOT!\%%D"
+    )
+)
+exit /b 0
+
+:Done
+if not defined EXITCODE set "EXITCODE=0"
+exit /b !EXITCODE!
