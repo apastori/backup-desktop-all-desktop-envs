@@ -16,6 +16,8 @@ Each run creates one folder: `Desktop\backups\backup_YYYYMMDD-HHmmss\` with `Des
 
 **EditorConfig** (repo root) sets UTF-8 BOM and CRLF for `*.ps1` and `*.cmd` / `*.bat`. **Cursor** batch rules live under `.cursor/rules/batch-scripts.mdc` (applies to `*.bat` and `*.cmd`).
 
+**Optional (tests / advanced):** `BACKUP_SOURCE_DESKTOP` and `BACKUP_SOURCE_DOCUMENTS` override the usual Desktop and Documents paths. Automated checks live under **`tests/`** — see **`tests/README.md`**.
+
 ## Usage (PowerShell script)
 
 ```powershell

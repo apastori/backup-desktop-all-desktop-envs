@@ -9,6 +9,7 @@
 #
 # Environment:
 #   BACKUP_ROOT — destination root (default: ~/Desktop/backups)
+#   BACKUP_SOURCE_DESKTOP / BACKUP_SOURCE_DOCUMENTS — if set and directory exists, use instead of XDG/HOME paths (tests)
 
 set -euo pipefail
 
@@ -62,6 +63,10 @@ while [ $# -gt 0 ]; do
 done
 
 resolve_desktop() {
+    if [ -n "${BACKUP_SOURCE_DESKTOP:-}" ] && [ -d "${BACKUP_SOURCE_DESKTOP}" ]; then
+        printf '%s' "${BACKUP_SOURCE_DESKTOP}"
+        return
+    fi
     if command -v xdg-user-dir >/dev/null 2>&1; then
         local desktop
         desktop="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
@@ -78,6 +83,10 @@ resolve_desktop() {
 }
 
 resolve_documents() {
+    if [ -n "${BACKUP_SOURCE_DOCUMENTS:-}" ] && [ -d "${BACKUP_SOURCE_DOCUMENTS}" ]; then
+        printf '%s' "${BACKUP_SOURCE_DOCUMENTS}"
+        return
+    fi
     if command -v xdg-user-dir >/dev/null 2>&1; then
         local documents
         documents="$(xdg-user-dir DOCUMENTS 2>/dev/null || true)"

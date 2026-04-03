@@ -7,6 +7,7 @@
 #
 # Environment:
 #   BACKUP_ROOT — default destination (overridden by -BackupRoot)
+#   BACKUP_SOURCE_DESKTOP / BACKUP_SOURCE_DOCUMENTS — if set, use instead of known folders (tests / advanced)
 #
 # Run via backup_desktop_ps1.cmd if execution policy blocks scripts.
 # -WhatIf: robocopy /L only; nothing is written.
@@ -51,8 +52,22 @@ function Get-ResolvedBackupRoot {
 }
 
 function Get-SourceDirectoryPair {
-    $desktop = [Environment]::GetFolderPath("Desktop")
-    $documents = [Environment]::GetFolderPath("MyDocuments")
+    $desktop = $null
+    $documents = $null
+    $ds = $env:BACKUP_SOURCE_DESKTOP
+    $doc = $env:BACKUP_SOURCE_DOCUMENTS
+    if ($ds -and $ds.Trim().Length -gt 0) {
+        $desktop = $ds.Trim()
+    }
+    else {
+        $desktop = [Environment]::GetFolderPath("Desktop")
+    }
+    if ($doc -and $doc.Trim().Length -gt 0) {
+        $documents = $doc.Trim()
+    }
+    else {
+        $documents = [Environment]::GetFolderPath("MyDocuments")
+    }
     return @{
         Desktop   = $desktop
         Documents = $documents
@@ -213,9 +228,9 @@ function Invoke-RetentionPolicy {
         return
     }
 
-    $runs = Get-ChildItem -LiteralPath $BackupRoot -Directory -ErrorAction SilentlyContinue |
+    $runs = @(Get-ChildItem -LiteralPath $BackupRoot -Directory -ErrorAction SilentlyContinue |
         Where-Object { $_.Name -like "backup_*" } |
-        Sort-Object CreationTimeUtc -Descending
+        Sort-Object CreationTimeUtc -Descending)
 
     if ($RetentionCount -gt 0 -and $runs.Count -gt $RetentionCount) {
         $toRemove = $runs | Select-Object -Skip $RetentionCount
@@ -223,9 +238,9 @@ function Invoke-RetentionPolicy {
             Remove-Item -LiteralPath $d.FullName -Recurse -Force
             Write-Host "Removed old backup (count): $($d.Name)" -ForegroundColor DarkYellow
         }
-        $runs = Get-ChildItem -LiteralPath $BackupRoot -Directory -ErrorAction SilentlyContinue |
+        $runs = @(Get-ChildItem -LiteralPath $BackupRoot -Directory -ErrorAction SilentlyContinue |
             Where-Object { $_.Name -like "backup_*" } |
-            Sort-Object CreationTimeUtc -Descending
+            Sort-Object CreationTimeUtc -Descending)
     }
 
     if ($RetentionDays -gt 0) {
@@ -281,3 +296,5 @@ function Main {
 }
 
 Main
+# Robocopy uses exit 1–7 for success variants; clear so callers see 0 on success.
+exit 0

@@ -8,6 +8,7 @@ REM   BACKUP_ROOT           — destination root (default: %%USERPROFILE%%\Deskt
 REM   BACKUP_COMPRESS=1     — after copy, zip Desktop/Documents with tar.exe if available (Windows 10+)
 REM   BACKUP_RETENTION_COUNT — keep newest N backup_* folders; delete older (0 = off)
 REM   BACKUP_DRY_RUN=1      — robocopy /L only (list files that would be copied); run folder is still created
+REM   BACKUP_SOURCE_DESKTOP / BACKUP_SOURCE_DOCUMENTS — if set, use instead of %%USERPROFILE%%\Desktop|Documents (tests)
 REM
 REM Excludes (recursive): node_modules, venv, .venv, backups, .git — robocopy /XJ skips junctions under Documents.
 
@@ -32,6 +33,8 @@ if not defined TS (
 set "RUN_FOLDER=backup_!TS!"
 set "DESKTOP=%USERPROFILE%\Desktop"
 set "DOCUMENTS=%USERPROFILE%\Documents"
+if defined BACKUP_SOURCE_DESKTOP set "DESKTOP=!BACKUP_SOURCE_DESKTOP!"
+if defined BACKUP_SOURCE_DOCUMENTS set "DOCUMENTS=!BACKUP_SOURCE_DOCUMENTS!"
 
 if defined BACKUP_ROOT (
     set "ROOT=!BACKUP_ROOT!"
