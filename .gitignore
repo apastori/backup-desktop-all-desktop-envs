@@ -13,6 +13,7 @@ desktop.ini
 # Logs & temp
 *.log
 *.tmp
+.tmp_backup_selftest/
 .env
 .env.local
 .env.*.local

@@ -53,7 +53,7 @@ Requires **`bash`**, **`rsync`**, and **`find`**. What runs:
 1. **`unix/backup_desktop.sh`** — checks `manifest.json` and marker files under the latest `backup_*` run.
 2. **Retention** — two runs with `--retention-count 1`; asserts one `backup_*` folder.
 
-Temp directory: `mktemp` under `$TMPDIR` or `/tmp` (removed on exit via `trap`).
+Temp directory: `mktemp` under `<repo>/.tmp_backup_selftest/` (not `/tmp`, so Git Bash + native `rsync` agree on paths; removed on exit via `trap`).
 
 ## Exit codes
 
