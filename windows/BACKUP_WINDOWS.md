@@ -16,9 +16,9 @@ Each run creates one folder: `Desktop\backups\backup_YYYYMMDD-HHmmss\` with `Des
 | `backup_desktop_ps1.cmd` | Runs `backup_desktop.ps1` with `ExecutionPolicy Bypass`. |
 | `backup_desktop.ps1` | Full feature set: JSON `manifest.json`, `-Compress`, `-RetentionDays`, `-RetentionCount`, `-WhatIf`. |
 
-**EditorConfig** (repo root) sets UTF-8 BOM and CRLF for `*.ps1` and `*.cmd` / `*.bat`. **Cursor** batch rules live under `.cursor/rules/batch-scripts.mdc` (applies to `*.bat` and `*.cmd`).
+**EditorConfig** (repo root): `*.ps1` uses UTF-8 BOM and CRLF; `*.cmd` / `*.bat` use UTF-8 **without BOM** and CRLF (a BOM breaks `cmd.exe` on the first line). **Cursor** batch rules live under `.cursor/rules/batch-scripts.mdc` (applies to `*.bat` and `*.cmd`).
 
-**Optional (tests / advanced):** `BACKUP_SOURCE_DESKTOP` and `BACKUP_SOURCE_DOCUMENTS` override the usual Desktop and Documents paths. Automated checks live under **`tests/`** — see **`tests/README.md`**.
+**Optional (tests / advanced):** `BACKUP_SOURCE_DESKTOP` and `BACKUP_SOURCE_DOCUMENTS` override the usual Desktop and Documents paths. Automated checks live under **`tests/`** — see **`tests/BACKUP_TESTS.md`**.
 
 ## Usage (PowerShell script)
 

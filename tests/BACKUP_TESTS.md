@@ -48,7 +48,7 @@ chmod +x tests/unix/backup_desktop_tests.sh
 ./tests/unix/backup_desktop_tests.sh
 ```
 
-Requires **`bash`**, **`rsync`**, and **`find`**. What runs:
+Requires **`bash`** and a copy tool chain (**`rsync`**, or **`tar`**, or **`find`** + **`cp`**—see `unix/backup_desktop.sh`). What runs:
 
 1. **`unix/backup_desktop.sh`** — checks `manifest.json` and marker files under the latest `backup_*` run.
 2. **Retention** — two runs with `--retention-count 1`; asserts one `backup_*` folder.
