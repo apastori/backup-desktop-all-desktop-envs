@@ -1,0 +1,13 @@
+# Shell scripts must use LF so bash on Linux/macOS/WSL (even on Windows) parses lines and exports correctly.
+*.sh text eol=lf
+
+# Windows batch files must use CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binaries should not be touched
+*.png binary
+*.jpg binary
+
+# Normalize all text files to LF in the repo
+* text=auto eol=lf
