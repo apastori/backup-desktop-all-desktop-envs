@@ -33,8 +33,8 @@ fi
 echo "[tests] Temp root: ${TMP}" >&2
 
 mkdir -p "${TMP}/fake/Desktop" "${TMP}/fake/Documents"
-printf '%s\n' "desktop-ok" >"${TMP}/fake/Desktop/desktop_marker.txt"
-printf '%s\n' "documents-ok" >"${TMP}/fake/Documents/documents_marker.txt"
+printf '%s\n' "desktop-ok" > "${TMP}/fake/Desktop/desktop_marker.txt"
+printf '%s\n' "documents-ok" > "${TMP}/fake/Documents/documents_marker.txt"
 
 export BACKUP_ROOT="${TMP}/backup_out"
 export BACKUP_SOURCE_DESKTOP="${TMP}/fake/Desktop"
@@ -45,14 +45,17 @@ echo "[tests] 1/2 backup_desktop.sh (full backup)" >&2
 bash "$SH" --backup-root "${BACKUP_ROOT}"
 
 RUN="$(find "${BACKUP_ROOT}" -maxdepth 1 -mindepth 1 -type d -name 'backup_*' | sort | tail -1)"
+
 if [ -z "${RUN}" ] || [ ! -d "${RUN}" ]; then
     echo "ERROR: no backup_* directory under ${BACKUP_ROOT}" >&2
     exit 1
 fi
+
 if [ ! -f "${RUN}/manifest.json" ]; then
     echo "ERROR: missing manifest.json in ${RUN}" >&2
     exit 1
 fi
+
 if [ ! -f "${RUN}/Desktop/desktop_marker.txt" ] || [ ! -f "${RUN}/Documents/documents_marker.txt" ]; then
     echo "ERROR: expected marker files missing under ${RUN}" >&2
     exit 1
@@ -64,6 +67,7 @@ mkdir -p "${RET_ROOT}"
 bash "$SH" --backup-root "${RET_ROOT}" --retention-count 1
 bash "$SH" --backup-root "${RET_ROOT}" --retention-count 1
 COUNT="$(find "${RET_ROOT}" -maxdepth 1 -mindepth 1 -type d -name 'backup_*' 2>/dev/null | wc -l | tr -d ' ')"
+
 if [ "${COUNT}" != "1" ]; then
     echo "ERROR: expected 1 backup_* folder after retention, got ${COUNT}" >&2
     exit 1

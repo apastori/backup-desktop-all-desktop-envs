@@ -10,6 +10,8 @@
 # Environment:
 #   BACKUP_ROOT — destination root (default: ~/Desktop/backups)
 #   BACKUP_SOURCE_DESKTOP / BACKUP_SOURCE_DOCUMENTS — if set and directory exists, use instead of XDG/HOME paths (tests)
+#
+# Copy engine: prefers rsync -a; if rsync is missing, uses tar (cf | xf) with the same excludes; if tar is missing, find+cp -a.
 
 set -euo pipefail
 
@@ -17,14 +19,18 @@ COMPRESS=0
 RETENTION_DAYS=0
 RETENTION_COUNT=0
 BACKUP_ROOT_ARG=""
+# Basenames excluded at any depth (shared by rsync, tar, find+cp).
+EXCLUDE_DIR_NAMES=(node_modules venv .venv backups .git)
 
-EXCLUDE_RSYNC=(
-    --exclude='node_modules/'
-    --exclude='venv/'
-    --exclude='.venv/'
-    --exclude='backups/'
-    --exclude='.git/'
-)
+EXCLUDE_RSYNC=()
+EXCLUDE_TAR=()
+for _n in "${EXCLUDE_DIR_NAMES[@]}"; do
+    EXCLUDE_RSYNC+=(--exclude="${_n}/")
+    EXCLUDE_TAR+=(--exclude="${_n}")
+done
+unset _n
+
+COPY_METHOD=""
 
 usage() {
     echo "Usage: $0 [--compress] [--retention-days N] [--retention-count M] [--backup-root DIR]" >&2
@@ -116,6 +122,56 @@ run_folder_name() {
     date "+backup_%Y%m%d-%H%M%S"
 }
 
+detect_copy_method() {
+    if [ -n "${COPY_METHOD}" ]; then
+        return 0
+    fi
+    if command -v rsync >/dev/null 2>&1; then
+        COPY_METHOD="rsync"
+        return 0
+    fi
+    if command -v tar >/dev/null 2>&1; then
+        COPY_METHOD="tar"
+        echo "rsync not found; using tar for copies." >&2
+        return 0
+    fi
+    if command -v find >/dev/null 2>&1 && command -v cp >/dev/null 2>&1; then
+        COPY_METHOD="findcp"
+        echo "rsync not found; using find+cp for copies." >&2
+        return 0
+    fi
+    echo "ERROR: need rsync, tar, or find and cp to copy." >&2
+    exit 1
+}
+
+copy_one_findcp() {
+    local src="$1" dest="$2"
+    mkdir -p "$dest"
+    local prune_args=()
+    prune_args=(\( -name "${EXCLUDE_DIR_NAMES[0]}" )
+    local idx=1
+    while [ "$idx" -lt "${#EXCLUDE_DIR_NAMES[@]}" ]; do
+        prune_args+=(-o -name "${EXCLUDE_DIR_NAMES[$idx]}")
+        idx=$((idx + 1))
+    done
+    prune_args+=(\) -prune -o -print0)
+
+    local f rel
+    while IFS= read -r -d '' f; do
+        rel="${f#./}"
+        [ -n "$rel" ] || continue
+        if [ -L "$src/$rel" ]; then
+            mkdir -p "$(dirname "$dest/$rel")"
+            cp -a "$src/$rel" "$dest/$rel"
+        elif [ -d "$src/$rel" ]; then
+            mkdir -p "$dest/$rel"
+        else
+            mkdir -p "$(dirname "$dest/$rel")"
+            cp -a "$src/$rel" "$dest/$rel"
+        fi
+    done < <(cd "$src" && find . "${prune_args[@]}")
+}
+
 copy_one() {
     local label="$1"
     local src="$2"
@@ -128,7 +184,23 @@ copy_one() {
 
     mkdir -p "$dest"
     echo "Copying ${label}..." >&2
-    rsync -a "${EXCLUDE_RSYNC[@]}" "$src/" "$dest/"
+    detect_copy_method
+
+    case "${COPY_METHOD}" in
+        rsync)
+            rsync -a "${EXCLUDE_RSYNC[@]}" "$src/" "$dest/"
+            ;;
+        tar)
+            (cd "$src" && tar -cf - "${EXCLUDE_TAR[@]}" .) | (cd "$dest" && tar -xf -)
+            ;;
+        findcp)
+            copy_one_findcp "$src" "$dest"
+            ;;
+        *)
+            echo "ERROR: unknown COPY_METHOD=${COPY_METHOD}" >&2
+            exit 1
+            ;;
+    esac
 }
 
 escape_json() {
@@ -149,6 +221,13 @@ write_manifest() {
         compressed_bool="true"
     fi
 
+    local exj=""
+    local _en
+    for _en in "${EXCLUDE_DIR_NAMES[@]}"; do
+        [ -z "$exj" ] || exj+=","
+        exj+="\"$(escape_json "$_en")\""
+    done
+
     cat >"${run_dir}/manifest.json" <<EOF
 {
   "schema": "backup-desktop/1",
@@ -160,7 +239,7 @@ write_manifest() {
     "Desktop": "$(escape_json "$desktop")",
     "Documents": "$(escape_json "$documents")"
   },
-  "excludes": ["node_modules","venv",".venv","backups",".git"],
+  "excludes": [${exj}],
   "compressed": ${compressed_bool},
   "durationSec": ${duration},
   "shell": "bash"
