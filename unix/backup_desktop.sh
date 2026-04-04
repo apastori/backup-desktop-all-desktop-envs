@@ -19,8 +19,10 @@ COMPRESS=0
 RETENTION_DAYS=0
 RETENTION_COUNT=0
 BACKUP_ROOT_ARG=""
-# Basenames excluded at any depth (shared by rsync, tar, find+cp).
-EXCLUDE_DIR_NAMES=(node_modules venv .venv backups .git)
+# Directory basenames excluded at any depth (shared by rsync, tar, find+cp).
+EXCLUDE_DIR_NAMES=(node_modules venv .venv backups .git .mypy_cache .pytest_cache .ruff_cache __pycache__)
+# File glob patterns excluded anywhere (Windows shortcuts / internet shortcuts; rsync/tar glob, find+cp matches basename).
+EXCLUDE_FILE_GLOBS=('*.lnk' '*.url')
 
 EXCLUDE_RSYNC=()
 EXCLUDE_TAR=()
@@ -29,6 +31,11 @@ for _n in "${EXCLUDE_DIR_NAMES[@]}"; do
     EXCLUDE_TAR+=(--exclude="${_n}")
 done
 unset _n
+for _p in "${EXCLUDE_FILE_GLOBS[@]}"; do
+    EXCLUDE_RSYNC+=(--exclude="${_p}")
+    EXCLUDE_TAR+=(--exclude="${_p}")
+done
+unset _p
 
 COPY_METHOD=""
 
@@ -67,6 +74,23 @@ while [ $# -gt 0 ]; do
             ;;
     esac
 done
+
+# Strip CR from Windows-sourced env or CRLF checkouts so path tests and rsync see valid paths.
+if [ -n "${BACKUP_SOURCE_DESKTOP:-}" ]; then
+    BACKUP_SOURCE_DESKTOP="$(printf '%s' "${BACKUP_SOURCE_DESKTOP}" | tr -d '\r')"
+    export BACKUP_SOURCE_DESKTOP
+fi
+if [ -n "${BACKUP_SOURCE_DOCUMENTS:-}" ]; then
+    BACKUP_SOURCE_DOCUMENTS="$(printf '%s' "${BACKUP_SOURCE_DOCUMENTS}" | tr -d '\r')"
+    export BACKUP_SOURCE_DOCUMENTS
+fi
+if [ -n "${BACKUP_ROOT:-}" ]; then
+    BACKUP_ROOT="$(printf '%s' "${BACKUP_ROOT}" | tr -d '\r')"
+    export BACKUP_ROOT
+fi
+if [ -n "${BACKUP_ROOT_ARG}" ]; then
+    BACKUP_ROOT_ARG="$(printf '%s' "${BACKUP_ROOT_ARG}" | tr -d '\r')"
+fi
 
 resolve_desktop() {
     if [ -n "${BACKUP_SOURCE_DESKTOP:-}" ] && [ -d "${BACKUP_SOURCE_DESKTOP}" ]; then
@@ -156,10 +180,14 @@ copy_one_findcp() {
     done
     prune_args+=(\) -prune -o -print0)
 
-    local f rel
+    local f rel base
     while IFS= read -r -d '' f; do
         rel="${f#./}"
         [ -n "$rel" ] || continue
+        base="${rel##*/}"
+        case "$base" in
+            *.lnk|*.url) continue ;;
+        esac
         if [ -L "$src/$rel" ]; then
             mkdir -p "$(dirname "$dest/$rel")"
             cp -a "$src/$rel" "$dest/$rel"
@@ -227,6 +255,11 @@ write_manifest() {
         [ -z "$exj" ] || exj+=","
         exj+="\"$(escape_json "$_en")\""
     done
+    local exf=""
+    for _en in "${EXCLUDE_FILE_GLOBS[@]}"; do
+        [ -z "$exf" ] || exf+=","
+        exf+="\"$(escape_json "$_en")\""
+    done
 
     cat >"${run_dir}/manifest.json" <<EOF
 {
@@ -240,6 +273,7 @@ write_manifest() {
     "Documents": "$(escape_json "$documents")"
   },
   "excludes": [${exj}],
+  "excludeFileGlobs": [${exf}],
   "compressed": ${compressed_bool},
   "durationSec": ${duration},
   "shell": "bash"
@@ -308,6 +342,13 @@ main() {
     backup_root="$(resolve_backup_root)"
     mkdir -p "$backup_root"
     backup_root="$(cd "$backup_root" && pwd)"
+
+    if [ -d "$desktop" ]; then
+        desktop="$(cd "$desktop" && pwd)"
+    fi
+    if [ -d "$documents" ]; then
+        documents="$(cd "$documents" && pwd)"
+    fi
 
     local run_name dest
     run_name="$(run_folder_name)"

@@ -10,7 +10,7 @@ REM   BACKUP_RETENTION_COUNT — keep newest N backup_* folders; delete older (0
 REM   BACKUP_DRY_RUN=1      — robocopy /L only (list files that would be copied); run folder is still created
 REM   BACKUP_SOURCE_DESKTOP / BACKUP_SOURCE_DOCUMENTS — if set, use instead of %%USERPROFILE%%\Desktop|Documents (tests)
 REM
-REM Excludes (recursive): node_modules, venv, .venv, backups, .git — robocopy /XJ skips junctions under Documents.
+REM Excludes: dirs (recursive) + *.lnk *.url (shortcuts); robocopy /XJ skips junctions under Documents.
 
 setlocal enabledelayedexpansion
 
@@ -87,7 +87,7 @@ if not exist "!SRC!" (
 if not exist "!DST!" mkdir "!DST!"
 set "EXTRA="
 if /i "!BACKUP_DRY_RUN!"=="1" set "EXTRA=/L"
-robocopy "!SRC!" "!DST!" /E /COPY:DAT /XJ /XD node_modules venv .venv backups .git /R:2 /W:2 /NFL /NDL /NJH /NJS /NP !EXTRA!
+robocopy "!SRC!" "!DST!" /E /COPY:DAT /XJ /XD node_modules venv .venv backups .git .mypy_cache .pytest_cache .ruff_cache __pycache__ /XF *.lnk *.url /R:2 /W:2 /NFL /NDL /NJH /NJS /NP !EXTRA!
 set "RC=!ERRORLEVEL!"
 if !RC! GEQ 8 (
     echo robocopy failed for !LABEL! exit !RC! >&2

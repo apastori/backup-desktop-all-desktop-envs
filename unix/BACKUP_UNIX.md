@@ -100,8 +100,20 @@ These directory **names** are excluded under each source (via `rsync --exclude=�
 |----------|--------|
 | `node_modules/` | Large dependency trees |
 | `venv/`, `.venv/` | Python virtual environments |
+| `.mypy_cache/`, `.pytest_cache/`, `.ruff_cache/`, `__pycache__/` | Python / tool caches (any depth) |
 | `backups/` | Avoid nesting previous backup trees when Desktop contains the backup root |
 | `.git/` | Version control metadata; repos are usually backed up via remotes |
+
+These names match a directory **anywhere** under Desktop or Documents (not only at the top level).
+
+**File patterns** (basenames matching a glob) are also excluded — mainly **Windows-style shortcuts** and internet shortcuts, which are tiny pointer files and are usually omitted so the backup does not duplicate “acceso directo” / `.lnk` clutter:
+
+| Pattern | Typical role |
+|---------|----------------|
+| `*.lnk` | Windows shortcut to an app or file |
+| `*.url` | Internet shortcut |
+
+**Not excluded:** `*.exe`, other binaries, or Linux `.desktop` launchers — portable apps and real files on Desktop/Documents are still copied. To drop more patterns, extend `EXCLUDE_FILE_GLOBS` in the script.
 
 Implementation (conceptually):
 
@@ -112,10 +124,16 @@ rsync -a \
   --exclude='.venv/' \
   --exclude='backups/' \
   --exclude='.git/' \
+  --exclude='.mypy_cache/' \
+  --exclude='.pytest_cache/' \
+  --exclude='.ruff_cache/' \
+  --exclude='__pycache__/' \
+  --exclude='*.lnk' \
+  --exclude='*.url' \
   "$src/" "$dest/"
 ```
 
-**Note:** Unlike the Windows `robocopy` script, this Unix script does not use a special “junction” flag; `rsync -a` preserves symlinks as symlinks by default. If you need to **dereference** symlinks or exclude other patterns, extend `EXCLUDE_RSYNC` in the script.
+**Note:** Unlike the Windows `robocopy` script, this Unix script does not use a special “junction” flag; `rsync -a` preserves symlinks as symlinks by default. If you need to **dereference** symlinks or exclude other patterns, extend `EXCLUDE_DIR_NAMES` / `EXCLUDE_FILE_GLOBS` in the script (they feed rsync, tar, and find+cp).
 
 ---
 
@@ -168,6 +186,7 @@ Written inside each run directory. Schema label: **`backup-desktop/1`**. Fields 
 - **`backupRoot`**, **`runDir`**
 - **`sources.Desktop`**, **`sources.Documents`**
 - **`excludes`** — JSON array of excluded directory names (without trailing slashes)
+- **`excludeFileGlobs`** — JSON array of excluded file patterns (e.g. `*.lnk`, `*.url`)
 - **`compressed`** — `true` / `false`
 - **`durationSec`** — wall-clock seconds (integer)
 - **`shell`** — `"bash"`

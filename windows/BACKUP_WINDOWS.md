@@ -4,7 +4,9 @@
 
 Each run creates one folder: `Desktop\backups\backup_YYYYMMDD-HHmmss\` with `Desktop\` and `Documents\` copies (or `.zip` archives when compression is enabled).
 
-**Exclusions (recursive):** `node_modules`, `venv`, `.venv`, `backups`, `.git`
+**Directory exclusions (recursive):** `node_modules`, `venv`, `.venv`, `backups`, `.git`, `.mypy_cache`, `.pytest_cache`, `.ruff_cache`, `__pycache__`
+
+**File patterns excluded:** `*.lnk`, `*.url` (shortcuts — not `*.exe`; portable apps and binaries are still copied unless you change the script).
 
 **Robocopy** uses `/XJ` so Windows junctions under Documents (e.g. Music/Pictures) are skipped and runs stay reliable.
 

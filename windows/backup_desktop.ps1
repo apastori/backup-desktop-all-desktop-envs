@@ -24,7 +24,12 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
 # Directory names excluded from copy (recursive): dev caches, backup output, VCS metadata.
-$script:ExcludeDirs = @("node_modules", "venv", ".venv", "backups", ".git")
+$script:ExcludeDirs = @(
+    "node_modules", "venv", ".venv", "backups", ".git",
+    ".mypy_cache", ".pytest_cache", ".ruff_cache", "__pycache__"
+)
+# File patterns excluded (Windows shortcuts / internet shortcuts — not *.exe; see docs).
+$script:ExcludeFileGlobs = @("*.lnk", "*.url")
 
 function Test-RobocopySuccess {
     [CmdletBinding()]
@@ -121,7 +126,8 @@ function Invoke-DesktopDocumentsBackup {
         [void][System.IO.Directory]::CreateDirectory($dest)
         Write-Host "$(if ($DryRun) { 'WhatIf: listing' } else { 'Copying' }) $label..." -ForegroundColor Cyan
 
-        $allArgs = @($src, $dest) + $robocopyBase + $xdArgs
+        $xfArgs = @("/XF") + $script:ExcludeFileGlobs
+        $allArgs = @($src, $dest) + $robocopyBase + $xdArgs + $xfArgs
         & robocopy @allArgs
         $code = $LASTEXITCODE
         if (-not (Test-RobocopySuccess -ExitCode $code)) {
@@ -189,8 +195,9 @@ function Write-RunManifest {
             Desktop   = $Sources.Desktop
             Documents = $Sources.Documents
         }
-        excludes     = $script:ExcludeDirs
-        compressed   = $Compressed
+        excludes         = $script:ExcludeDirs
+        excludeFileGlobs = $script:ExcludeFileGlobs
+        compressed       = $Compressed
         durationSec  = [math]::Round($DurationSec, 3)
         psVersion    = $PSVersionTable.PSVersion.ToString()
     }

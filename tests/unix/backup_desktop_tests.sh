@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Self-test: fake Desktop/Documents + temp BACKUP_ROOT; exercises unix/backup_desktop.sh (retention).
-# Removes the temp tree on exit (trap). Run from repo:  bash tests/unix/run_tests.sh
+# Removes the temp tree on exit (trap). Run from repo: bash tests/unix/backup_desktop_tests.sh
 
 set -euo pipefail
 
