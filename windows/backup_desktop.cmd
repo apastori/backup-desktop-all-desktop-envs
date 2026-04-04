@@ -1,4 +1,4 @@
-﻿@echo off
+@echo off
 REM Snapshot backup (Desktop + Documents) using robocopy only — no PowerShell.
 REM For full features (JSON manifest, -WhatIf, retention days) use backup_desktop.ps1 via backup_desktop_ps1.cmd.
 REM

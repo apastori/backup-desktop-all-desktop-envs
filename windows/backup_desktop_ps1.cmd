@@ -1,4 +1,4 @@
-﻿@echo off
+@echo off
 REM Runs backup_desktop.ps1 with ExecutionPolicy Bypass.
 REM Use when PowerShell script execution is restricted.
 
