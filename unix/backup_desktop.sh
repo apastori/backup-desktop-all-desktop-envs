@@ -242,6 +242,7 @@ write_manifest() {
     local documents="$4"
     local compressed="$5"
     local duration="$6"
+    local copy_engine="$7"
     local host
     local compressed_bool="false"
     host="$(hostname 2>/dev/null || echo unknown)"
@@ -276,6 +277,7 @@ write_manifest() {
   "excludeFileGlobs": [${exf}],
   "compressed": ${compressed_bool},
   "durationSec": ${duration},
+  "copyEngine": "$(escape_json "$copy_engine")",
   "shell": "bash"
 }
 EOF
@@ -358,6 +360,14 @@ main() {
     copy_one "Desktop" "$desktop" "${dest}/Desktop"
     copy_one "Documents" "$documents" "${dest}/Documents"
 
+    if [ -z "${COPY_METHOD}" ]; then
+        detect_copy_method
+    fi
+    local copy_engine="${COPY_METHOD}"
+    case "${copy_engine}" in
+        findcp) copy_engine="find+cp" ;;
+    esac
+
     if [ "$COMPRESS" -eq 1 ]; then
         compress_run_subfolders "$dest"
     fi
@@ -366,7 +376,7 @@ main() {
     end="$(date +%s)"
     duration=$((end - start))
 
-    write_manifest "$dest" "$backup_root" "$desktop" "$documents" "$COMPRESS" "$duration"
+    write_manifest "$dest" "$backup_root" "$desktop" "$documents" "$COMPRESS" "$duration" "$copy_engine"
     local suffix=""
     if [ "$COMPRESS" -eq 1 ]; then
         suffix=" (compressed)"

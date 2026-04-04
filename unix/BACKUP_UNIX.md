@@ -189,6 +189,7 @@ Written inside each run directory. Schema label: **`backup-desktop/1`**. Fields 
 - **`excludeFileGlobs`** — JSON array of excluded file patterns (e.g. `*.lnk`, `*.url`)
 - **`compressed`** — `true` / `false`
 - **`durationSec`** — wall-clock seconds (integer)
+- **`copyEngine`** — which copy path ran: `"rsync"`, `"tar"`, or `"find+cp"` (see **Copy engine** in this doc)
 - **`shell`** — `"bash"`
 
 Paths are passed through **`escape_json`** (`sed` backslash and quote escaping) for safe JSON string embedding.
