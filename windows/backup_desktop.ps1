@@ -11,14 +11,41 @@
 #
 # Run via backup_desktop_ps1.cmd if execution policy blocks scripts.
 # -WhatIf: robocopy /L only; nothing is written.
+# Runtime help: -Help, -h, --help, /?, or -? (see Show-Usage).
 
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
     [string] $BackupRoot = "",
     [switch] $Compress,
     [int] $RetentionDays = 0,
-    [int] $RetentionCount = 0
+    [int] $RetentionCount = 0,
+    [Alias('h')]
+    [switch] $Help,
+    [Parameter(ValueFromRemainingArguments = $true)]
+    [string[]] $RemainingArguments = @()
 )
+
+function Show-Usage {
+    $me = Split-Path -Leaf $PSCommandPath
+    [Console]::Error.WriteLine(
+        "Usage: .\$me [-BackupRoot <path>] [-Compress] [-RetentionDays N] [-RetentionCount M] [-WhatIf] [-Help]"
+    )
+}
+
+if ($Help) {
+    Show-Usage
+    exit 1
+}
+
+foreach ($a in $RemainingArguments) {
+    if ($a -in @('--help', '/?', '-?')) {
+        Show-Usage
+        exit 1
+    }
+    [Console]::Error.WriteLine("Unknown option: $a")
+    Show-Usage
+    exit 1
+}
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"

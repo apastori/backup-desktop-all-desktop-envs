@@ -2,7 +2,7 @@
 REM Snapshot backup (Desktop + Documents) using robocopy only — no PowerShell.
 REM For full features (JSON manifest, -WhatIf, retention days) use backup_desktop.ps1 via backup_desktop_ps1.cmd.
 REM
-REM Usage: backup_desktop.cmd
+REM Usage: backup_desktop.cmd [/h | /? | -h | --help]
 REM Environment (optional):
 REM   BACKUP_ROOT           — destination root (default: %%USERPROFILE%%\Desktop\backups)
 REM   BACKUP_COMPRESS=1     — after copy, zip Desktop/Documents with tar.exe if available (Windows 10+)
@@ -15,6 +15,24 @@ REM Excludes: dirs (recursive) + *.lnk *.url (shortcuts); robocopy /XJ skips jun
 setlocal enabledelayedexpansion
 
 set "EXITCODE=0"
+
+REM Do not use "call :label /?" — CMD treats that as CALL /? (help). Parse args inline instead.
+if "%~1"=="" goto :ParseArgsDone
+if /i "%~1"=="/?" goto :UsageOnly
+if /i "%~1"=="-?" goto :UsageOnly
+if /i "%~1"=="/help" goto :UsageOnly
+if /i "%~1"=="-h" goto :UsageOnly
+if /i "%~1"=="/h" goto :UsageOnly
+if /i "%~1"=="--help" goto :UsageOnly
+echo Unknown option: %~1 >&2
+call :Usage
+exit /b 1
+
+:UsageOnly
+call :Usage
+exit /b 1
+
+:ParseArgsDone
 
 REM Timestamp: wmic LocalDateTime is locale-independent (Vista+). Fallback: locale-dependent %%date%%/%%time%%.
 set "TS="
@@ -70,6 +88,11 @@ if "!EXITCODE!"=="0" (
 )
 
 goto :Done
+
+:Usage
+echo Usage: %~nx0 >&2
+echo   No CLI flags except /? or --help. Set BACKUP_ROOT, BACKUP_COMPRESS=1, BACKUP_RETENTION_COUNT, BACKUP_DRY_RUN=1, BACKUP_SOURCE_* ^(see REM header^). >&2
+exit /b 1
 
 :FallbackTimestamp
 set "TS=%date:~-4,4%%date:~-10,2%%date:~-7,2%-%time:~0,2%%time:~3,2%%time:~6,2%"
